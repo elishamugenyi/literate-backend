@@ -17,31 +17,31 @@ export class AuthService {
 
   async login(email: string, password: string): Promise<AuthResult> {
     try {
-      console.log('🔧 Attempting login for:', email);
+      //console.log('🔧 Attempting login for:', email);
       
-      // Check if user exists in auth table
+      // Check if user exists in registered_users table
       const { data: userData, error: userError } = await this.supabaseService
         .getDatabase()
-        .from('auth')
+        .from('registered_users')
         .select('*')
         .eq('email', email)
         .single();
 
       if (userError || !userData) {
-        console.log('❌ User not found:', email);
+        //console.log('❌ User not found:', email);
         throw new UnauthorizedException('Invalid email or password');
       }
 
-      console.log('✅ User found, verifying password');
+      //console.log('✅ User found, verifying password');
       
       // Verify password
       const isPasswordValid = await bcrypt.compare(password, userData.password);
       if (!isPasswordValid) {
-        console.log('❌ Invalid password for user:', email);
+        //console.log('❌ Invalid password for user:', email);
         throw new UnauthorizedException('Invalid email or password');
       }
 
-      console.log('✅ Password verified, generating JWT token');
+      //console.log('✅ Password verified, generating JWT token');
       
       // Generate JWT token
       const payload = { 
@@ -52,7 +52,7 @@ export class AuthService {
       
       const access_token = this.jwtService.sign(payload);
 
-      console.log('✅ JWT token generated successfully');
+      //console.log('✅ JWT token generated successfully');
       
       return {
         user: {
@@ -64,7 +64,7 @@ export class AuthService {
         access_token,
       };
     } catch (error) {
-      console.error('❌ Login error:', error);
+      //console.error('❌ Login error:', error);
       if (error instanceof UnauthorizedException) {
         throw error;
       }

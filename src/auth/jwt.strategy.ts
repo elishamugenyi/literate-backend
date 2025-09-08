@@ -13,7 +13,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     const jwtSecret = configService.get<string>('JWT_SECRET');
     
     if (!jwtSecret) {
-      throw new Error('JWT_SECRET environment variable is not defined');
+      throw new Error('unauthorized!'); //JWT_SECRET environment variable is not defined
     }
     
     super({
@@ -28,23 +28,25 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       // Verify user still exists in database
       const { data: user, error } = await this.supabaseService
         .getDatabase()
-        .from('auth')
-        .select('id, email, role, created_at')
+        .from('registered_users')
+        .select('id, name, email, role, ward, created_at')
         .eq('id', payload.sub)
         .single();
 
       if (error || !user) {
-        throw new UnauthorizedException('User not found');
+        throw new UnauthorizedException('unauthorised!'); //User not found
       }
 
       return {
         id: user.id,
+        name: user.name,
         email: user.email,
         role: user.role,
+        ward: user.ward,
         created_at: user.created_at,
       };
     } catch (error) {
-      throw new UnauthorizedException('Invalid token');
+        throw new UnauthorizedException('Unauthorized!'); //Invalid token
     }
   }
 }

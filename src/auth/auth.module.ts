@@ -5,6 +5,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './jwt.strategy';
+import { RateLimiterService } from '../common/rate-limiter.service';
 
 @Module({
   imports: [
@@ -18,14 +19,14 @@ import { JwtStrategy } from './jwt.strategy';
         }
         return {
           secret: jwtSecret,
-          signOptions: { expiresIn: '24h' },
+          signOptions: { expiresIn: '2h' },
         };
-      },
+      },  
       inject: [ConfigService],
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy],
+  providers: [AuthService, JwtStrategy, RateLimiterService],
   exports: [AuthService],
 })
 export class AuthModule {}

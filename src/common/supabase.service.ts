@@ -92,7 +92,7 @@ export class SupabaseService implements OnModuleInit {
         return { success: false, error: 'Service not ready' };
       }
       
-      const { data, error } = await this.supabase.from('auth').select('count').limit(1);
+      const { data, error } = await this.supabase.from('registered_users').select('count').limit(1);
       
       if (error) {
         return { success: false, error: error.message };
