@@ -1448,4 +1448,137 @@ export class GroupService {
       throw new InternalServerErrorException(`Failed to fetch group details: ${error.message}`);
     }
   }
+
+  async getStakeReports(userid: string, groupname?: string, wardFilter?: string) {
+    const supabase = this.supabaseService.getDatabase();
+
+    try {
+      // Pull all registered users (for ward mapping) once
+      const { data: regUsers, error: regErr } = await supabase
+        .from('registered_users')
+        .select('email, ward');
+      if (regErr) throw regErr;
+      const emailToWard = new Map<string, string>((regUsers || []).map(u => [u.email, u.ward]));
+
+      // Fetch all instructors
+      const { data: instructors, error: instructorsError } = await supabase
+        .from('instructor')
+        .select('instructorid, instructorname, instructoremail, instructorphone, instructorspecialization, instructorbio');
+      if (instructorsError) throw instructorsError;
+
+      // Optional ward filter -> compute instructor ids in that ward
+      let scopedInstructorIds: string[] | null = null;
+      if (wardFilter) {
+        const inWard = (instructors || []).filter(i => emailToWard.get(i.instructoremail) === wardFilter);
+        scopedInstructorIds = inWard.map(i => i.instructorid);
+      }
+
+      // Fetch groups (optionally by instructor scope and groupname)
+      let groupQuery = supabase
+        .from('group')
+        .select('*');
+
+      if (scopedInstructorIds && scopedInstructorIds.length > 0) {
+        groupQuery = groupQuery.in('instructorid', scopedInstructorIds);
+      }
+      if (wardFilter && (!scopedInstructorIds || scopedInstructorIds.length === 0)) {
+        // No instructors found for ward -> return empty early
+        return { success: true, data: [] };
+      }
+      if (groupname) {
+        groupQuery = groupQuery.ilike('groupname', `%${groupname}%`);
+      }
+
+      const { data: groups, error: groupsError } = await groupQuery;
+      if (groupsError) throw groupsError;
+      const groupIds = (groups || []).map(g => g.groupid);
+
+      // Students in these groups (or all if no groups found -> empty)
+      const { data: students, error: studentsError } = await supabase
+        .from('student')
+        .select('studentid, studentname, studentemail, studentphone, groupid, instructorid, status, enrollment_date')
+        .in('groupid', groupIds.length ? groupIds : ['00000000-0000-0000-0000-000000000000']);
+      if (studentsError) throw studentsError;
+
+      // Attendance for these groups
+      const { data: attendance, error: attendanceError } = await supabase
+        .from('attendance')
+        .select('id, studentid, groupid, weeknumber, attendancedate, status, notes')
+        .in('groupid', groupIds.length ? groupIds : ['00000000-0000-0000-0000-000000000000']);
+      if (attendanceError) throw attendanceError;
+
+      // Build maps
+      const instructorById = new Map((instructors || []).map(i => [i.instructorid, i]));
+      const studentsByGroup = new Map<string, any[]>();
+      (students || []).forEach(s => {
+        if (!studentsByGroup.has(s.groupid)) studentsByGroup.set(s.groupid, []);
+        studentsByGroup.get(s.groupid)!.push(s);
+      });
+      const attendanceByGroup = new Map<string, any[]>();
+      (attendance || []).forEach(a => {
+        if (!attendanceByGroup.has(a.groupid)) attendanceByGroup.set(a.groupid, []);
+        attendanceByGroup.get(a.groupid)!.push(a);
+      });
+
+      // Compose report per group
+      const report = (groups || []).map(group => {
+        const instructor = instructorById.get(group.instructorid) || null;
+        const groupStudents = studentsByGroup.get(group.groupid) || [];
+        const groupAttendance = attendanceByGroup.get(group.groupid) || [];
+
+        const instructorWard = instructor ? emailToWard.get(instructor.instructoremail) || null : null;
+
+        // Progress and status breakdown
+        const statusCounts: Record<string, number> = { enrolled: 0, active: 0, completed: 0, dropped: 0, suspended: 0 };
+        groupStudents.forEach(s => { if (s.status && statusCounts.hasOwnProperty(s.status)) statusCounts[s.status] += 1; });
+
+        const attendanceSummary: Record<string, number> = { present: 0, absent: 0, late: 0, excused: 0, makeup: 0 };
+        groupAttendance.forEach(a => { if (a.status && attendanceSummary.hasOwnProperty(a.status)) attendanceSummary[a.status] += 1; });
+
+        const weeksCovered = new Set<number>();
+        groupAttendance.forEach(a => weeksCovered.add(a.weeknumber));
+        const progress = {
+          weeksRecorded: weeksCovered.size,
+          totalWeeks: 12,
+          completionPercent: Math.round((weeksCovered.size / 12) * 100),
+        };
+
+        return {
+          group: {
+            groupid: group.groupid,
+            groupname: group.groupname,
+            groupdescription: group.groupdescription,
+            startdate: group.startdate,
+            enddate: group.enddate,
+            maxstudents: group.maxstudents,
+            currentstudents: group.currentstudents,
+            status: group.status,
+          },
+          instructor: instructor ? {
+            instructorid: instructor.instructorid,
+            instructorname: instructor.instructorname,
+            instructoremail: instructor.instructoremail,
+            instructorphone: instructor.instructorphone,
+            instructorspecialization: instructor.instructorspecialization,
+            instructorbio: instructor.instructorbio,
+            ward: instructorWard,
+          } : null,
+          students: groupStudents,
+          breakdown: {
+            studentStatus: statusCounts,
+            attendanceSummary,
+            progress,
+          }
+        };
+      });
+
+      return {
+        success: true,
+        data: report,
+      };
+    } catch (error) {
+      if (error instanceof BadRequestException) throw error;
+      throw new InternalServerErrorException(`Failed to fetch stake reports: ${error.message}`);
+    }
+  }
 }

@@ -392,7 +392,7 @@ export class GroupController {
   }
 
   // =====================================================
-  // GENERAL ROUTES (for all authenticated users)
+  // GENERAL ROUTES (for all authenticated users) and stake reps
   // =====================================================
 
   @Get('instructors')
@@ -409,4 +409,9 @@ export class GroupController {
   async getGroupDetails(@Param('groupid') groupid: string) {
     return await this.groupService.getGroupDetails(groupid);
   }
+
+  @Get('stake_reports')
+  async getStakeReports(@Request() req: any, @Query('groupname') groupname?: string, @Query('ward') ward?: string) {
+    return await this.groupService.getStakeReports(req.user.id, groupname, ward);
+  }   
 }
